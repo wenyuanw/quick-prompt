@@ -170,7 +170,7 @@ const PromptForm = ({
       const promptData = {
         ...(submittedPromptId ? { id: submittedPromptId } : {}),
         title: title.trim(),
-        content: content.trim(),
+        content,
         tags,
         notes: notes.trim(),
         attachments,

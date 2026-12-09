@@ -18,82 +18,6 @@ export function getNewlineStrategy(url: string): NewlineStrategy {
   return rule ? rule.strategy : "text";
 }
 
-function escapeHtml(input: string): string {
-  return input
-    .replace(/&/g, "&amp;")
-    .replace(/</g, "&lt;")
-    .replace(/>/g, "&gt;")
-    .replace(/\"/g, "&quot;")
-    .replace(/'/g, "&#39;");
-}
-
-/**
- * 使用 execCommand 插入文本（适用于 Lexical 等富文本编辑器）
- * 这个方法会选择所有内容并替换为新文本
- */
-function insertTextViaExecCommand(el: HTMLElement, text: string): boolean {
-  try {
-    // 确保元素获得焦点
-    el.focus();
-
-    // 选择所有内容
-    const selection = window.getSelection();
-    if (selection) {
-      const range = document.createRange();
-      range.selectNodeContents(el);
-      selection.removeAllRanges();
-      selection.addRange(range);
-    }
-
-    // 使用 execCommand 插入文本（这会触发 Lexical 的内部处理）
-    // 注意：execCommand 已被标记为废弃，但仍然是与富文本编辑器交互的最可靠方式
-    const success = document.execCommand('insertText', false, text);
-
-    if (!success) {
-      // 如果 execCommand 失败，尝试通过 InputEvent 触发
-      // 先触发 beforeinput
-      const beforeInputEvent = new InputEvent('beforeinput', {
-        bubbles: true,
-        cancelable: true,
-        inputType: 'insertText',
-        data: text,
-      });
-
-      const notCancelled = el.dispatchEvent(beforeInputEvent);
-
-      if (notCancelled) {
-        // 删除选中的内容
-        if (selection && selection.rangeCount > 0) {
-          selection.deleteFromDocument();
-
-          // 插入新文本节点
-          const range = selection.getRangeAt(0);
-          const textNode = document.createTextNode(text);
-          range.insertNode(textNode);
-
-          // 将光标移到文本末尾
-          range.setStartAfter(textNode);
-          range.setEndAfter(textNode);
-          selection.removeAllRanges();
-          selection.addRange(range);
-        }
-
-        // 触发 input 事件
-        el.dispatchEvent(new InputEvent('input', {
-          bubbles: true,
-          inputType: 'insertText',
-          data: text,
-        }));
-      }
-    }
-
-    return true;
-  } catch (error) {
-    console.error('Failed to insert text via execCommand:', error);
-    return false;
-  }
-}
-
 /**
  * 检测是否为富文本编辑器（需要特殊处理的编辑器）
  * 包括：Lexical、ProseMirror、Slate 等
@@ -123,19 +47,46 @@ export function isRichTextEditor(el: HTMLElement): boolean {
   return false;
 }
 
-export function setElementContentByStrategy(
-  el: HTMLElement,
-  text: string,
-  strategy: NewlineStrategy
-): void {
-  // 优先检测是否为富文本编辑器（自动检测，不依赖 URL 规则）
-  if (strategy === "lexical" || isRichTextEditor(el)) {
-    insertTextViaExecCommand(el, text);
-  } else if (strategy === "br") {
-    const html = escapeHtml(text).replace(/\n/g, "<br>");
-    (el as HTMLElement).innerHTML = html;
-  } else {
-    (el as HTMLElement).textContent = text;
-  }
-}
+// Keep the browser's insertion point. Reconstructing it from textContent
+// loses line breaks represented by <br> or editor-managed paragraphs.
+export function replaceEditableRange(el: HTMLElement, range: Range, text: string): void {
+  el.focus();
+  const selection = window.getSelection();
+  if (!selection) return;
+  selection.removeAllRanges();
+  selection.addRange(range);
 
+  const input = { bubbles: true, inputType: "insertFromPaste", data: text };
+  if (!el.dispatchEvent(new InputEvent("beforeinput", { ...input, cancelable: true }))) return;
+
+  const strategy = getNewlineStrategy(window.location.href);
+  if (strategy !== "br" || isRichTextEditor(el)) {
+    // Native editing also updates the document model of rich text editors.
+    if (document.execCommand?.("insertText", false, text)) return;
+  }
+
+  range.deleteContents();
+  const fragment = document.createDocumentFragment();
+  for (const [index, line] of text.split("\n").entries()) {
+    if (index > 0) fragment.append(document.createElement("br"));
+    if (line) fragment.append(document.createTextNode(line));
+  }
+  const lastNode = fragment.lastChild;
+  if (lastNode) {
+    range.insertNode(fragment);
+    range.setStartAfter(lastNode);
+    range.collapse(true);
+    if (lastNode instanceof HTMLBRElement) {
+      const tail = range.cloneRange();
+      tail.setEnd(el, el.childNodes.length);
+      // A terminal <br> needs an empty line for the caret to sit on.
+      const rest = tail.cloneContents();
+      if (!rest.textContent && !rest.querySelector("br, img")) {
+        lastNode.after(document.createElement("br"));
+      }
+    }
+  }
+  selection.removeAllRanges();
+  selection.addRange(range);
+  el.dispatchEvent(new InputEvent("input", input));
+}

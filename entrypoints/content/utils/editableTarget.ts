@@ -1,5 +1,5 @@
 import type { EditableElement } from '@/utils/types'
-import { getNewlineStrategy, setElementContentByStrategy } from '@/utils/newlineRules'
+import { replaceEditableRange } from '@/utils/newlineRules'
 import { t } from '@/utils/i18n'
 
 const PROMPT_TRIGGER = '/p'
@@ -91,31 +91,16 @@ const getTextOffset = (
   container: Node,
   offset: number
 ): number => {
-  if (container === root) {
-    return Array.from(root.childNodes)
-      .slice(0, offset)
-      .reduce((total, node) => total + (node.textContent?.length || 0), 0)
-  }
-
-  const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT)
-  let currentOffset = 0
-  let node = walker.nextNode()
-
-  while (node) {
-    const textLength = node.textContent?.length || 0
-    if (node === container) {
-      return currentOffset + Math.min(offset, textLength)
-    }
-    currentOffset += textLength
-    node = walker.nextNode()
-  }
-
-  return root.textContent?.length || 0
+  const range = document.createRange()
+  range.selectNodeContents(root)
+  range.setEnd(container, offset)
+  return range.toString().length
 }
 
 const getTextPosition = (
   root: HTMLElement,
-  offset: number
+  offset: number,
+  preferNextNode = false
 ): { node: Node; offset: number } => {
   const normalizedOffset = Math.max(0, Math.min(offset, root.textContent?.length || 0))
   const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT)
@@ -124,7 +109,8 @@ const getTextPosition = (
 
   while (node) {
     const textLength = node.textContent?.length || 0
-    if (currentOffset + textLength >= normalizedOffset) {
+    const end = currentOffset + textLength
+    if (end > normalizedOffset || (end === normalizedOffset && !preferNextNode)) {
       return {
         node,
         offset: normalizedOffset - currentOffset,
@@ -193,20 +179,20 @@ export const createEditableAdapter = (
     }
   }
 
-  let currentSelectionStart = (() => {
-    const selection = window.getSelection()
-    if (selection && selection.rangeCount > 0) {
-      const range = selection.getRangeAt(0)
-      if (element.contains(range.startContainer)) {
-        return getTextOffset(element, range.startContainer, range.startOffset)
-      }
-    }
-    return element.textContent?.length || 0
-  })()
+  const selection = window.getSelection()
+  const selected = selection?.rangeCount ? selection.getRangeAt(0) : null
+  const insertionRange = document.createRange()
+  insertionRange.selectNodeContents(element)
+  if (selected && element.contains(selected.startContainer)) {
+    insertionRange.setEnd(selected.startContainer, selected.startOffset)
+  }
+  insertionRange.collapse(false)
+  let currentSelectionStart = getTextOffset(element, insertionRange.startContainer, insertionRange.startOffset)
   let currentSelectionEnd = currentSelectionStart
 
   return {
     _element: element,
+    insertionRange,
     get value(): string {
       return element.textContent || ''
     },
@@ -245,6 +231,11 @@ export const getSelectedText = (): string => {
   return window.getSelection()?.toString() || ''
 }
 
+const findTriggerIndex = (value: string, cursor: number): number =>
+  value.slice(0, cursor).toLowerCase().endsWith(PROMPT_TRIGGER)
+    ? cursor - PROMPT_TRIGGER.length
+    : value.toLowerCase().lastIndexOf(PROMPT_TRIGGER)
+
 export const buildPromptInsertion = (
   value: string,
   cursorPosition: number,
@@ -256,9 +247,7 @@ export const buildPromptInsertion = (
   const textAfterCursor = value.slice(normalizedCursor)
 
   if (options.removePromptTrigger) {
-    const triggerIndex = textBeforeCursor.toLowerCase().endsWith(PROMPT_TRIGGER)
-      ? normalizedCursor - PROMPT_TRIGGER.length
-      : value.toLowerCase().lastIndexOf(PROMPT_TRIGGER)
+    const triggerIndex = findTriggerIndex(value, normalizedCursor)
 
     if (triggerIndex >= 0) {
       const textBeforeTrigger = value.slice(0, triggerIndex)
@@ -290,45 +279,26 @@ export const insertContentIntoEditable = (
 
   // 检查是否为自定义适配器（contenteditable 元素）
   const editableElement = targetElement._element
-  const isContentEditableAdapter = !!editableElement
 
-  if (isContentEditableAdapter && editableElement) {
+  if (editableElement) {
     try {
-      // contenteditable 元素的特殊处理
-      const newlineStrategy = getNewlineStrategy(window.location.href)
-
-      // 获取当前内容和光标位置
-      const fullText = editableElement.textContent || ''
-      const cursorPosition = targetElement.selectionStart ?? fullText.length
-      const insertion = buildPromptInsertion(fullText, cursorPosition, content, {
-        removePromptTrigger,
-      })
-
-      // 创建并分发 beforeinput 事件
-      const beforeInputEvent = new InputEvent('beforeinput', {
-        bubbles: true,
-        cancelable: true,
-        inputType: 'insertFromPaste',
-        data: content,
-      })
-
-      // 如果 beforeinput 事件没有被阻止，则继续处理
-      if (editableElement.dispatchEvent(beforeInputEvent)) {
-        setElementContentByStrategy(editableElement, insertion.value, newlineStrategy)
-
-        // 创建并分发 input 事件
-        const inputEvent = new InputEvent('input', {
-          bubbles: true,
-          inputType: 'insertFromPaste',
-          data: content,
-        })
-        editableElement.dispatchEvent(inputEvent)
-
-        targetElement.setSelectionRange?.(insertion.cursorPosition, insertion.cursorPosition)
+      const range = targetElement.insertionRange?.cloneRange() ?? document.createRange()
+      if (!editableElement.contains(range.startContainer)) {
+        range.selectNodeContents(editableElement)
+        range.collapse(false)
       }
-
-      // 确保编辑器获得焦点
-      editableElement.focus()
+      if (removePromptTrigger) {
+        const value = editableElement.textContent || ''
+        const cursor = getTextOffset(editableElement, range.startContainer, range.startOffset)
+        const index = findTriggerIndex(value, cursor)
+        if (index >= 0) {
+          const start = getTextPosition(editableElement, index, true)
+          const end = getTextPosition(editableElement, index + PROMPT_TRIGGER.length)
+          range.setStart(start.node, start.offset)
+          range.setEnd(end.node, end.offset)
+        }
+      }
+      replaceEditableRange(editableElement, range, content)
     } catch (error) {
       console.error(t('errorProcessingContentEditable'), error)
     }
@@ -385,38 +355,32 @@ export const applyContentToEditable = (
   mode: ContentApplyMode = 'overwrite'
 ): void => {
   const editableElement = targetElement._element
-  const isContentEditableAdapter = !!editableElement
-  const nextValue = buildAppliedContent(targetElement.value, content, mode)
 
-  if (isContentEditableAdapter && editableElement) {
+  if (editableElement) {
     try {
-      const newlineStrategy = getNewlineStrategy(window.location.href)
-      const beforeInputEvent = new InputEvent('beforeinput', {
-        bubbles: true,
-        cancelable: true,
-        inputType: 'insertFromPaste',
-        data: content,
-      })
-
-      if (editableElement.dispatchEvent(beforeInputEvent)) {
-        setElementContentByStrategy(editableElement, nextValue, newlineStrategy)
-
-        const inputEvent = new InputEvent('input', {
-          bubbles: true,
-          inputType: 'insertFromPaste',
-          data: content,
-        })
-        editableElement.dispatchEvent(inputEvent)
-        targetElement.setSelectionRange?.(nextValue.length, nextValue.length)
+      const range = document.createRange()
+      range.selectNodeContents(editableElement)
+      let insertion = content
+      if (mode === 'append') {
+        const existing = editableElement.innerText ?? targetElement.value
+        range.collapse(false)
+        // Place the caret before a trailing placeholder in the last paragraph.
+        let last = editableElement.lastChild
+        while (last?.lastChild) last = last.lastChild
+        if (last instanceof HTMLBRElement) range.setStartBefore(last)
+        range.collapse(true)
+        if (existing.trimEnd() || targetElement.value) {
+          insertion = existing.endsWith('\n') ? content : '\n' + content
+        }
       }
-
-      editableElement.focus()
+      replaceEditableRange(editableElement, range, insertion)
     } catch (error) {
       console.error(t('errorProcessingContentEditable'), error)
     }
     return
   }
 
+  const nextValue = buildAppliedContent(targetElement.value, content, mode)
   targetElement.value = nextValue
 
   if (targetElement.setSelectionRange) {

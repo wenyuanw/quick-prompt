@@ -6,7 +6,7 @@ import {
 } from './quickInject'
 import {
   createEditableAdapter,
-  findEditableElement,
+  getActiveEditableElement,
 } from './editableTarget'
 import { browser } from '#imports'
 import logoUrl from '~/assets/logo.svg'
@@ -80,6 +80,7 @@ export class QuickInjectController {
     await this.refreshConfig()
     this.ensureButton()
     this.bindEvents()
+    this.handleFocusIn()
   }
 
   dispose(): void {
@@ -165,22 +166,17 @@ export class QuickInjectController {
         return
       }
       if (areaName === 'sync' && changes.globalSettings) {
-        void this.refreshConfig().then(() => {
-          if (this.activeElement?.isConnected && this.config.enabled) {
-            this.showButtonFor(this.activeElement)
-            void this.maybeAutoInject(this.activeElement)
-          }
-        })
+        void this.refreshConfig().then(this.handleFocusIn)
       }
     })
   }
 
-  private handleFocusIn = (event: FocusEvent): void => {
+  private handleFocusIn = (): void => {
     if (!this.config.enabled || !this.config.rule) {
       return
     }
 
-    const editable = findEditableElement(event.target)
+    const editable = getActiveEditableElement()
     if (!editable) {
       return
     }

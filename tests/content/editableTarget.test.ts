@@ -4,6 +4,7 @@ import {
   createEditableAdapter,
   findEditableElement,
   getSelectedText,
+  insertContentIntoEditable,
 } from '@/entrypoints/content/utils/editableTarget'
 
 describe('content editable target helpers', () => {
@@ -64,6 +65,23 @@ describe('content editable target helpers', () => {
     input.setSelectionRange(0, 0)
 
     expect(adapter.selectionStart).toBe(8)
+  })
+
+  it('replaces /p on the second line without removing the preceding break', () => {
+    const editable = document.createElement('div')
+    editable.setAttribute('contenteditable', 'true')
+    editable.innerHTML = 'first<br><span>/p</span>suffix'
+    document.body.appendChild(editable)
+    editable.focus()
+    const selection = window.getSelection()!
+    selection.collapse(editable.querySelector('span')!.firstChild, 2)
+    const adapter = createEditableAdapter(editable)
+
+    insertContentIntoEditable(adapter, 'prompt\n', { removePromptTrigger: true })
+
+    const caret = selection.getRangeAt(0)
+    caret.insertNode(document.createTextNode('X'))
+    expect(editable.innerHTML).toBe('first<br><span>prompt<br>X</span>suffix')
   })
 
   it('reads selected text from focused text inputs', () => {

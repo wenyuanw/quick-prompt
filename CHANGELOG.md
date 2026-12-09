@@ -1,3 +1,10 @@
+## [2.0.5] - 2026-12-09
+
+### 修复
+
+- 页面打开时输入框已自动聚焦，匹配域名规则的快捷注入按钮也会显示。[#72](https://github.com/wenyuanw/quick-prompt/issues/72)
+- 提示词保留末尾换行，插入后可在下一行继续输入。Notion 和飞书同步也保留正文换行。[#73](https://github.com/wenyuanw/quick-prompt/issues/73)
+
 ## [2.0.4] - 2026-08-14
 
 ### 新增

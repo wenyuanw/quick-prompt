@@ -217,7 +217,7 @@ export const fetchNotionPrompts = async (apiKey: string, databaseId: string): Pr
     return allResults.map((page: any) => {
       const props = page.properties;
       const title = props[titlePropName]?.title?.[0]?.plain_text?.trim() || 'Untitled';
-      const content = props.Content?.rich_text?.[0]?.plain_text?.trim() || '';
+      const content = props.Content?.rich_text?.map((part: { plain_text: string }) => part.plain_text).join('') || '';
       const tags = props.Tags?.multi_select?.map((tag: {name: string}) => tag.name) || [];
       const promptId = props.PromptID?.rich_text?.[0]?.plain_text?.trim() || generatePromptId(title, content, tags);
       const enabled = props.Enabled?.checkbox === undefined ? true : props.Enabled.checkbox;

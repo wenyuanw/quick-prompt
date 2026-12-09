@@ -84,13 +84,14 @@ describe('PromptForm attachments', () => {
       target: { value: 'New prompt' },
     })
     fireEvent.change(screen.getByLabelText('contentLabel'), {
-      target: { value: 'Prompt content' },
+      target: { value: 'Prompt content\n\n' },
     })
     fireEvent.click(screen.getByRole('button', { name: 'savePromptButton' }))
 
     await waitFor(() => {
       expect(onSubmit).toHaveBeenCalledWith(expect.objectContaining({
         id: generatedPromptId,
+        content: 'Prompt content\n\n',
         attachments: [
           expect.objectContaining({
             relativePath: `attachments/${generatedPromptId}/att-1-hello.txt`,

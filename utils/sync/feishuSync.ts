@@ -195,8 +195,7 @@ export const ensureTenantAccessToken = async (
 
 /**
  * 读取飞书文本字段。多维表格文本字段可能是纯字符串，也可能是富文本段数组；
- * 段数组会被完整拼接 —— 与 Notion 只读取 rich_text[0]（上限 2000 字符）不同，
- * 长提示词不会被截断。
+ * 段数组会被完整拼接，保留各段空白。
  */
 export const readFeishuTextField = (value: FeishuFieldValue): string => {
   if (value === null || value === undefined) return ''
@@ -282,9 +281,9 @@ export const mapFeishuRecordToPrompt = (
 ): PromptItem | null => {
   const fields = record.fields || {}
   const title = readFeishuTextField(fields['Title']).trim()
-  const content = readFeishuTextField(fields['Content']).trim()
+  const content = readFeishuTextField(fields['Content'])
 
-  if (!title && !content) return null
+  if (!title && !content.trim()) return null
 
   const rawTags = fields['Tags']
   const tags = Array.isArray(rawTags)

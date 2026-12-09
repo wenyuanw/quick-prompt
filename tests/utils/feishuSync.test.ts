@@ -261,7 +261,7 @@ describe('Feishu sync — stage 1 (staged auth + one-way pull)', () => {
         record_id: 'recMap',
         fields: {
           Title: 'My prompt',
-          Content: 'Do the thing',
+          Content: [{ text: 'Do the thing' }, { text: '\n\n' }],
           Tags: 'writing, coding',
           Enabled: false,
           PromptID: 'prompt-42',
@@ -275,7 +275,7 @@ describe('Feishu sync — stage 1 (staged auth + one-way pull)', () => {
       expect(prompt).toMatchObject({
         id: 'prompt-42',
         title: 'My prompt',
-        content: 'Do the thing',
+        content: 'Do the thing\n\n',
         tags: ['writing', 'coding'],
         enabled: false,
         categoryId: 'cat-7',

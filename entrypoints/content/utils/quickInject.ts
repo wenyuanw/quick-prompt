@@ -7,10 +7,10 @@ import {
 } from '@/utils/globalSettings'
 import { getAllPrompts } from '@/utils/promptStore'
 import { extractVariables, replaceVariables } from '@/utils/variableParser'
-import type { EditableElement } from '@/utils/types'
 import {
   applyContentToEditable,
   createEditableAdapter,
+  getActiveEditableElement,
   type ContentApplyMode,
 } from './editableTarget'
 
@@ -68,27 +68,6 @@ export const resolveQuickInjectContent = async (
   return resolvePromptContentWithEmptyVariables(prompt.content)
 }
 
-export const injectQuickPromptIntoEditable = async (
-  target: EditableElement,
-  options: {
-    promptId: string
-    mode: ContentApplyMode
-    onlyIfEmpty?: boolean
-  }
-): Promise<boolean> => {
-  if (options.onlyIfEmpty && !isEditableValueEmpty(target.value)) {
-    return false
-  }
-
-  const content = await resolveQuickInjectContent(options.promptId)
-  if (content === null) {
-    return false
-  }
-
-  applyContentToEditable(target, content, options.mode)
-  return true
-}
-
 export const injectQuickPromptIntoElement = async (
   element: HTMLElement,
   options: {
@@ -97,8 +76,13 @@ export const injectQuickPromptIntoElement = async (
     onlyIfEmpty?: boolean
   }
 ): Promise<boolean> => {
-  const adapter = createEditableAdapter(
-    element as HTMLInputElement | HTMLTextAreaElement | HTMLElement
-  )
-  return injectQuickPromptIntoEditable(adapter, options)
+  const content = await resolveQuickInjectContent(options.promptId)
+  if (content === null) return false
+
+  const target = createEditableAdapter(element)
+  if (options.onlyIfEmpty && (getActiveEditableElement() !== element || !isEditableValueEmpty(target.value))) {
+    return false
+  }
+  applyContentToEditable(target, content, options.mode)
+  return true
 }
